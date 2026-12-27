@@ -102,12 +102,12 @@ export const SKINS: SkinItem[] = [
   },
   {
     id: 'animal_rabbit',
-    name: 'Thỏ Bông Trắng',
-    description: 'Bé thỏ mũm mĩm hay nhún nhảy vui vẻ trên ghế mỗi khi hưng phấn.',
+    name: 'Hươu Sao Rừng Sâu',
+    description: 'Chú hươu hiền lành hay cúi đầu gặm cỏ, vểnh tai lắng nghe và nhảy nhót đáng yêu.',
     price: 220,
     rarity: 'common',
     category: 'animal',
-    modelPath: '/models/animals/rabbit.glb',
+    modelPath: '/models/animals/deer.glb',
     accentColor: '#f9a8d4',
   },
   {
