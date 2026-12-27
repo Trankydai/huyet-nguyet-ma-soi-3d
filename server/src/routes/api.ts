@@ -207,6 +207,22 @@ export function createApiRouter(onProfileUpdated?: (userId: string) => void): Ro
     }
   });
 
+  router.post('/gacha/roll', async (req: Request, res: Response) => {
+    const userId = getAuthUserId(req);
+    if (!userId) {
+      res.status(401).json({ error: 'Chưa đăng nhập.' });
+      return;
+    }
+    const count = Number(req.body?.count) === 5 ? 5 : 1;
+    try {
+      const result = await db.rollGacha(userId, count);
+      onProfileUpdated?.(userId);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   router.get('/leaderboard', async (_req: Request, res: Response) => {
     try {
       const entries = await db.getLeaderboard(25);

@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Flame, LogIn, Moon, Sparkles, UserPlus, Users } from 'lucide-react';
+import { LogIn, Moon, Sparkles, UserPlus } from 'lucide-react';
+import { STARTER_COINS } from '@werewolf/shared';
 import { api } from '../lib/api';
 import { sound } from '../lib/sound';
 import { useGameStore } from '../store/useGameStore';
-import { WardrobePreview3D } from './three/WardrobePreview3D';
+import { MenuBackdrop3D } from './three/MenuBackdrop3D';
 
 export function AuthScreen() {
   const { setAuth, pushToast } = useGameStore();
@@ -21,7 +22,7 @@ export function AuthScreen() {
       if (mode === 'guest') {
         const res = await api.loginGuest(displayName);
         setAuth(res.token, res.profile);
-        pushToast(`Chào mừng ${res.profile.displayName}! Bạn nhận được 300 Vàng khởi đầu.`, 'success');
+        pushToast(`Chào mừng ${res.profile.displayName}! Tặng ${STARTER_COINS} Vàng khởi đầu.`, 'success');
       } else if (mode === 'login') {
         const res = await api.login({ username, password });
         setAuth(res.token, res.profile);
@@ -29,7 +30,7 @@ export function AuthScreen() {
       } else {
         const res = await api.register({ username, password, displayName: displayName || username });
         setAuth(res.token, res.profile);
-        pushToast(`Tạo tài khoản thành công! Tặng bạn 300 Vàng khởi đầu.`, 'success');
+        pushToast(`Tạo tài khoản thành công! Tặng ${STARTER_COINS} Vàng khởi đầu.`, 'success');
       }
     } catch (err) {
       pushToast((err as Error).message, 'error');
@@ -39,146 +40,109 @@ export function AuthScreen() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 md:p-8 relative overflow-hidden">
-      {/* Subtle atmospheric moon glow */}
-      <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[680px] h-[680px] rounded-full bg-rose-600/15 blur-[140px]" />
-      <div className="pointer-events-none absolute bottom-0 right-0 w-[420px] h-[420px] rounded-full bg-amber-500/10 blur-[120px]" />
+    <div className="relative min-h-screen flex items-center justify-center p-6 overflow-hidden">
+      {/* Live Full-Screen 3D Campfire Village & Animals Backdrop (Desktop Game Client feel!) */}
+      <MenuBackdrop3D skinId="blood_king" petId="pet_capybara" />
 
-      <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        {/* Left Hero & Live 3D Showcase */}
-        <div className="lg:col-span-7 space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-rose-500/35 bg-rose-950/40 px-3.5 py-1.5 text-xs font-semibold text-rose-200">
+      <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        {/* Left Game Title Overlay */}
+        <div className="lg:col-span-7 space-y-4">
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-black/55 backdrop-blur-md px-4 py-1.5 text-xs font-bold text-amber-200">
             <Moon className="w-3.5 h-3.5 text-rose-400" />
-            <span>Ma Sói 3D Trực Tuyến • Tối đa 16 Người Chơi</span>
+            <span>MA SÓI 3D NHẬP VAI • 4 – 16 NGƯỜI CHƠI</span>
           </div>
-
-          <div>
-            <h1 className="font-display text-4xl md:text-5xl font-extrabold tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-rose-300 to-amber-400">
-              HUYẾT NGUYỆT
-            </h1>
-            <p className="mt-2.5 text-slate-300 text-sm md:text-base leading-relaxed max-w-xl">
-              Quây quần bên đống lửa 3D trong màn sương trăng đỏ. Hóa thân thành 12 vai trò huyền bí, đấu trí
-              trực tuyến cùng 16 người chơi, tích lũy EXP &amp; Vàng để mở khóa trang phục và thú cưng 3D độc đáo.
-            </p>
-          </div>
-
-          <WardrobePreview3D skinId="royal_vampire" petId="crystal_dragon" heightClass="h-64 md:h-72" />
-
-          <div className="grid grid-cols-3 gap-3 text-center">
-            <div className="glass-panel rounded-xl p-3">
-              <Users className="w-5 h-5 mx-auto text-amber-400 mb-1" />
-              <div className="text-sm font-bold text-white">4 – 16 Người</div>
-              <div className="text-[11px] text-slate-400">Phòng Online &amp; Bot AI</div>
-            </div>
-            <div className="glass-panel rounded-xl p-3">
-              <Flame className="w-5 h-5 mx-auto text-rose-400 mb-1" />
-              <div className="text-sm font-bold text-white">12 Vai Trò Tarot</div>
-              <div className="text-[11px] text-slate-400">3 Phe • Chuẩn Agrou</div>
-            </div>
-            <div className="glass-panel rounded-xl p-3">
-              <Sparkles className="w-5 h-5 mx-auto text-cyan-400 mb-1" />
-              <div className="text-sm font-bold text-white">Skin &amp; Thú Cưng 3D</div>
-              <div className="text-[11px] text-slate-400">Cày EXP &amp; Đổi Vàng</div>
-            </div>
+          <h1 className="font-display text-5xl md:text-6xl font-extrabold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-orange-300 to-rose-400 drop-shadow-2xl">
+            HUYẾT NGUYỆT
+          </h1>
+          <p className="text-sm md:text-base text-slate-200/90 max-w-lg leading-relaxed drop-shadow">
+            Ngồi xuống chiếc ghế gỗ quanh đống lửa 3D ở góc nhìn thứ nhất, thảo luận bằng Micro thoại trực tiếp,
+            hành động theo lượt từng vai trò chuẩn Agrou và sưu tầm Skin Động Vật cực dễ thương qua Rương Huyết Nguyệt.
+          </p>
+          <div className="flex flex-wrap gap-2 text-[11px] font-bold text-amber-200/90">
+            <span className="rounded-xl bg-black/55 border border-white/10 px-3 py-1.5 backdrop-blur-md">
+              🎥 Góc nhìn thứ nhất Agrou
+            </span>
+            <span className="rounded-xl bg-black/55 border border-white/10 px-3 py-1.5 backdrop-blur-md">
+              🦫 Capybara • Mèo • Shiba • Husky 3D
+            </span>
+            <span className="rounded-xl bg-black/55 border border-white/10 px-3 py-1.5 backdrop-blur-md">
+              🎙️ Voice Chat WebRTC + Đè Giữ Để Nói
+            </span>
           </div>
         </div>
 
-        {/* Right Auth Card */}
-        <div className="lg:col-span-5 glass-panel rounded-2xl p-6 md:p-7">
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-950/70 p-1 mb-6 border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setMode('guest')}
-              className={`rounded-lg py-2 text-xs font-semibold transition ${
-                mode === 'guest'
-                  ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Chơi Nhanh
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('login')}
-              className={`rounded-lg py-2 text-xs font-semibold transition ${
-                mode === 'login'
-                  ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Đăng Nhập
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('register')}
-              className={`rounded-lg py-2 text-xs font-semibold transition ${
-                mode === 'register'
-                  ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Đăng Ký
-            </button>
+        {/* Right Sleek Game Login Panel */}
+        <div className="lg:col-span-5 glass-panel rounded-3xl p-6 md:p-7 border-amber-400/30">
+          <div className="grid grid-cols-3 gap-1 rounded-2xl bg-black/60 p-1 mb-5 border border-white/10">
+            {[
+              { id: 'guest', label: 'Vào Ngay' },
+              { id: 'login', label: 'Đăng Nhập' },
+              { id: 'register', label: 'Đăng Ký' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setMode(t.id as 'guest' | 'login' | 'register')}
+                className={`rounded-xl py-2 text-xs font-extrabold transition cursor-pointer ${
+                  mode === t.id
+                    ? 'bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'guest' && (
+            {mode === 'guest' ? (
+              <div>
+                <label className="block text-xs font-bold text-amber-200 mb-1.5">Tên nhân vật của bạn</label>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Nhập tên (bỏ trống sẽ tạo ngẫu nhiên)"
+                  maxLength={18}
+                  className="w-full rounded-2xl bg-black/65 border border-white/15 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            ) : (
               <>
                 <div>
-                  <label className="block text-xs font-semibold text-amber-200/90 mb-1.5">
-                    Tên hiển thị quanh lửa trại
-                  </label>
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Ví dụ: Thợ Săn Đêm (bỏ trống sẽ tạo ngẫu nhiên)"
-                    maxLength={18}
-                    className="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Vào chơi ngay trong 2 giây! Tiến độ EXP, Vàng, Skin và Thú Cưng của bạn vẫn được lưu trực tiếp vào cơ sở dữ liệu.
-                </p>
-              </>
-            )}
-
-            {mode !== 'guest' && (
-              <>
-                <div>
-                  <label className="block text-xs font-semibold text-amber-200/90 mb-1.5">Tên đăng nhập</label>
+                  <label className="block text-xs font-bold text-amber-200 mb-1.5">Tên đăng nhập</label>
                   <input
                     type="text"
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="chu_thuong_khong_dau"
-                    className="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                    className="w-full rounded-2xl bg-black/65 border border-white/15 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
                   />
                 </div>
                 {mode === 'register' && (
                   <div>
-                    <label className="block text-xs font-semibold text-amber-200/90 mb-1.5">Tên hiển thị trong game</label>
+                    <label className="block text-xs font-bold text-amber-200 mb-1.5">Tên hiển thị</label>
                     <input
                       type="text"
                       required
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="Tên bạn muốn mọi người thấy"
                       maxLength={18}
-                      className="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                      placeholder="Tên quanh lửa trại"
+                      className="w-full rounded-2xl bg-black/65 border border-white/15 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
                     />
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-semibold text-amber-200/90 mb-1.5">Mật khẩu</label>
+                  <label className="block text-xs font-bold text-amber-200 mb-1.5">Mật khẩu</label>
                   <input
                     type="password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Tối thiểu 4 ký tự"
-                    className="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                    className="w-full rounded-2xl bg-black/65 border border-white/15 px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
                   />
                 </div>
               </>
@@ -187,10 +151,12 @@ export function AuthScreen() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:brightness-110 active:scale-[0.99] py-3.5 text-sm font-bold text-white shadow-lg shadow-rose-900/40 transition disabled:opacity-60 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:brightness-110 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-rose-900/40 transition cursor-pointer disabled:opacity-60"
             >
               {mode === 'register' ? (
                 <UserPlus className="w-4 h-4" />
+              ) : mode === 'guest' ? (
+                <Sparkles className="w-4 h-4" />
               ) : (
                 <LogIn className="w-4 h-4" />
               )}
@@ -198,10 +164,10 @@ export function AuthScreen() {
                 {loading
                   ? 'Đang kết nối...'
                   : mode === 'guest'
-                    ? 'Bước Vào Làng Ngay'
+                    ? 'Bắt Đầu Chơi Ngay'
                     : mode === 'login'
                       ? 'Đăng Nhập'
-                      : 'Tạo Tài Khoản (+300 Vàng)'}
+                      : `Tạo Tài Khoản (+${STARTER_COINS} Vàng)`}
               </span>
             </button>
           </form>

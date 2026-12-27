@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { RoomListItem, RoomStateSnapshot } from '@werewolf/shared';
+import { AppShellNav } from './components/AppShellNav';
 import { AuthScreen } from './components/AuthScreen';
+import { GachaChestView } from './components/GachaChestView';
 import { GameArenaRoom } from './components/GameArenaRoom';
 import { HomeLobbyBrowser } from './components/HomeLobbyBrowser';
 import { ProfileLeaderboard } from './components/ProfileLeaderboard';
 import { RoleEncyclopedia } from './components/RoleEncyclopedia';
 import { ShopAndLocker } from './components/ShopAndLocker';
-import { TopNavbar } from './components/TopNavbar';
+import { MenuBackdrop3D } from './components/three/MenuBackdrop3D';
 import { api } from './lib/api';
 import { connectSocket, disconnectSocket } from './lib/socket';
 import { useGameStore } from './store/useGameStore';
@@ -29,7 +31,6 @@ export function App() {
 
   const [booting, setBooting] = useState(Boolean(token));
 
-  // Restore saved session on load
   useEffect(() => {
     if (!token) {
       setBooting(false);
@@ -46,7 +47,6 @@ export function App() {
       .finally(() => setBooting(false));
   }, [token, profile, setProfile, logout]);
 
-  // Connect Socket.IO whenever authenticated
   useEffect(() => {
     if (!token || !profile) return;
 
@@ -93,7 +93,7 @@ export function App() {
   return (
     <>
       {booting ? (
-        <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-amber-200">
+        <div className="min-h-screen flex flex-col items-center justify-center gap-3 text-amber-200 bg-[#090814]">
           <div className="w-10 h-10 rounded-full border-2 border-amber-400 border-t-transparent animate-spin" />
           <div className="font-display text-sm tracking-widest">ĐANG THẮP LỬA TRẠI HUYẾT NGUYỆT...</div>
         </div>
@@ -102,11 +102,16 @@ export function App() {
       ) : currentRoom ? (
         <GameArenaRoom room={currentRoom} />
       ) : (
-        <div className="min-h-screen flex flex-col">
-          <TopNavbar />
-          <main className="flex-1 pb-12">
+        <div className="relative min-h-screen flex flex-col overflow-x-hidden">
+          {/* Persistent Live 3D Campfire World behind the entire Desktop Game App */}
+          <MenuBackdrop3D skinId={profile.equippedSkin} petId={profile.equippedPet} />
+
+          <AppShellNav />
+
+          <main className="relative z-10 flex-1 px-4 md:px-6 pt-3 pb-24 md:pb-10">
             {activeTab === 'lobby' && <HomeLobbyBrowser />}
             {activeTab === 'shop' && <ShopAndLocker />}
+            {activeTab === 'gacha' && <GachaChestView />}
             {activeTab === 'roles' && <RoleEncyclopedia />}
             {activeTab === 'profile' && <ProfileLeaderboard />}
           </main>
@@ -114,17 +119,17 @@ export function App() {
       )}
 
       {/* Global Toast Notifications */}
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none">
+      <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
             onClick={() => dismissToast(t.id)}
-            className={`pointer-events-auto cursor-pointer rounded-xl px-4 py-2.5 text-xs font-bold shadow-2xl border backdrop-blur-md transition ${
+            className={`pointer-events-auto cursor-pointer rounded-2xl px-4 py-2 text-xs font-extrabold shadow-2xl border backdrop-blur-xl transition ${
               t.type === 'error'
                 ? 'bg-rose-950/95 border-rose-400/60 text-rose-100'
                 : t.type === 'success'
                   ? 'bg-emerald-950/95 border-emerald-400/60 text-emerald-100'
-                  : 'bg-slate-900/95 border-amber-400/50 text-amber-100'
+                  : 'bg-black/90 border-amber-400/50 text-amber-100'
             }`}
           >
             {t.text}

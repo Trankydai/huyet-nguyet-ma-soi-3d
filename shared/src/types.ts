@@ -46,15 +46,32 @@ export interface RoleDefinition {
   nightPriority: number;
 }
 
+export interface NightTurnStep {
+  id: string;
+  roleId: RoleId;
+  label: string;
+  image: string;
+  durationSec: number;
+  status: 'pending' | 'active' | 'done';
+}
+
+export interface RoundLogEntry {
+  id: string;
+  dayNumber: number;
+  kind: 'night' | 'day' | 'system';
+  text: string;
+  timestamp: number;
+}
+
 export interface RoomSettings {
   name: string;
   isPrivate: boolean;
   password?: string;
   maxPlayers: number; // 4..16
   mapId: MapId;
-  nightDuration: number; // seconds
-  dayDuration: number; // seconds
-  voteDuration: number; // seconds
+  turnDuration: number; // seconds per role turn at night (8..25)
+  dayDuration: number; // seconds for day discussion
+  voteDuration: number; // seconds for day vote
   revealRoleOnDeath: boolean;
   roleDeck: Record<RoleId, number>;
   autoBalance: boolean;
@@ -75,6 +92,7 @@ export interface PlayerPublicState {
   isBot: boolean;
   isConnected: boolean;
   isSpeaking?: boolean;
+  headYaw?: number; // synced first-person head look angle (-1.35..1.35 rad)
   revealedRole?: RoleId | null;
   isCursedByCrow?: boolean;
   votesAgainst: number;
@@ -103,7 +121,8 @@ export interface PrivatePlayerState {
   mediumResults: Array<{ targetName: string; role: RoleId }>;
   nightActionSubmitted: boolean;
   nightActionSummary: string | null;
-  wolfVotes: Record<string, string>; // wolfPlayerId -> targetPlayerId
+  wolfVotes: Record<string, string>;
+  isMyTurnNow: boolean;
   canActNow: boolean;
   actionHint: string | null;
 }
@@ -119,7 +138,7 @@ export interface ChatMessage {
 }
 
 export interface DawnEvent {
-  type: 'death' | 'peaceful' | 'crow_curse' | 'converted' | 'assassin_blocked' | 'lover_death' | 'hunter_shot' | 'vote_exec';
+  type: 'death' | 'peaceful' | 'crow_curse' | 'hunter_shot' | 'vote_exec';
   message: string;
   playerId?: string;
   roleId?: RoleId | null;
@@ -148,10 +167,16 @@ export interface RoomStateSnapshot {
   phase: GamePhase;
   dayNumber: number;
   phaseEndsAt: number | null;
+  phaseStartedAt: number | null;
+  nightTurnOrder: NightTurnStep[];
+  nightTurnIndex: number;
+  activeNightRole: RoleId | null;
+  activeDeckCounts: Partial<Record<RoleId, number>>;
   players: PlayerPublicState[];
   skipVotePlayerIds: string[];
   hunterPendingId: string | null;
   dawnEvents: DawnEvent[];
+  roundLogs: RoundLogEntry[];
   winnerFaction: Faction | null;
   winnerTitle: string | null;
   winnerSubtitle: string | null;
@@ -180,6 +205,7 @@ export interface UserProfile {
   xp: number;
   xpForNextLevel: number;
   coins: number;
+  gachaPity: number;
   equippedSkin: string;
   equippedPet: string;
   equippedTitle: string;
@@ -202,12 +228,12 @@ export interface SkinItem {
   description: string;
   price: number;
   rarity: CosmeticRarity;
-  primaryColor: string;
-  secondaryColor: string;
+  category: 'human' | 'animal';
+  gachaOnly?: boolean;
+  modelPath: string;
   accentColor: string;
-  hatStyle: 'none' | 'hood' | 'hunter_hat' | 'wizard_hat' | 'knight_helm' | 'antlers' | 'ninja_band' | 'plague_hat' | 'vampire_crown';
-  cloakStyle: 'tunic' | 'coat' | 'mage_robe' | 'armor' | 'shaman' | 'shinobi' | 'plague' | 'royal_cape';
   glowColor?: string;
+  hasMandarin?: boolean; // signature cute orange on Capybara's head!
 }
 
 export interface PetItem {
@@ -216,10 +242,11 @@ export interface PetItem {
   description: string;
   price: number;
   rarity: CosmeticRarity;
-  bodyColor: string;
+  gachaOnly?: boolean;
+  modelPath: string | null;
   accentColor: string;
   glowColor: string;
-  species: 'none' | 'wolf' | 'crow' | 'fox' | 'owl' | 'dragon' | 'cat';
+  hasMandarin?: boolean;
 }
 
 export interface TitleItem {
@@ -228,6 +255,18 @@ export interface TitleItem {
   price: number;
   minLevel: number;
   color: string;
+}
+
+export interface GachaDropResult {
+  itemType: 'skin' | 'pet';
+  itemId: string;
+  name: string;
+  rarity: CosmeticRarity;
+  modelPath: string;
+  accentColor: string;
+  isDuplicate: boolean;
+  refundCoins: number;
+  isGachaExclusive: boolean;
 }
 
 export interface MapDefinition {

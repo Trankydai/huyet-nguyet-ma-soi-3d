@@ -1,9 +1,10 @@
-import { Suspense, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { Html, OrbitControls, Sparkles, Stars } from '@react-three/drei';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Environment, Html, Lightformer, OrbitControls, Sparkles, Stars } from '@react-three/drei';
 import { ROLES, type EmoteType, type GamePhase, type MapId, type PlayerPublicState } from '@werewolf/shared';
 import * as THREE from 'three';
 import { Character3D } from './Character3D';
+import { ModelErrorBoundary, NormalizedGLB } from './ModelLoader';
 import { Pet3D } from './Pet3D';
 
 interface CampfireSceneProps {
@@ -16,6 +17,10 @@ interface CampfireSceneProps {
   wolfTeammateIds: string[];
   loverPartnerId: string | null;
   canSelectTargets: boolean;
+  firstPersonMode: boolean;
+  isSleepingAtNight: boolean;
+  remoteHeadYaws: Record<string, number>;
+  onHeadLook?: (yaw: number) => void;
   onSelectPlayer: (player: PlayerPublicState) => void;
 }
 
@@ -28,6 +33,137 @@ const EMOTE_META: Record<EmoteType, { icon: string; label: string }> = {
   wolf: { icon: '🐺', label: 'Có Sói!' },
 };
 
+/**
+ * Authentic Agrou First-Person Seated Camera:
+ * Places your eyes right in your wooden chair around the campfire.
+ * Move mouse / drag / press A-D or Left-Right arrows to smoothly turn your head left & right!
+ */
+function FirstPersonSeatedCamera({
+  seatPos,
+  onHeadLook,
+}: {
+  seatPos: [number, number, number];
+  onHeadLook?: (yaw: number) => void;
+}) {
+  const { camera, gl } = useThree();
+  const targetYawRef = useRef(0);
+  const targetPitchRef = useRef(-0.04);
+  const currentYawRef = useRef(0);
+  const currentPitchRef = useRef(-0.04);
+  const draggingRef = useRef(false);
+  const lastXRef = useRef(0);
+  const lastYRef = useRef(0);
+  const keysRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const lastSentAtRef = useRef(0);
+  const lastSentYawRef = useRef(0);
+
+  // Base facing angle directly toward the center campfire (0, 0, 0)
+  const baseAngle = useMemo(() => Math.atan2(-seatPos[0], -seatPos[2]), [seatPos[0], seatPos[2]]);
+
+  useEffect(() => {
+    const dom = gl.domElement;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 && e.button !== 2) return;
+      draggingRef.current = true;
+      lastXRef.current = e.clientX;
+      lastYRef.current = e.clientY;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (draggingRef.current) {
+        const dx = e.clientX - lastXRef.current;
+        const dy = e.clientY - lastYRef.current;
+        lastXRef.current = e.clientX;
+        lastYRef.current = e.clientY;
+        targetYawRef.current = THREE.MathUtils.clamp(targetYawRef.current - dx * 0.0042, -1.32, 1.32);
+        targetPitchRef.current = THREE.MathUtils.clamp(targetPitchRef.current - dy * 0.0024, -0.26, 0.34);
+      } else {
+        // Gentle natural Agrou head-follow parallax across viewport!
+        const rect = dom.getBoundingClientRect();
+        if (rect.width > 0) {
+          const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1; // -1..1
+          const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+          const desiredYaw = -nx * 1.05;
+          const desiredPitch = -ny * 0.14 - 0.04;
+          targetYawRef.current = THREE.MathUtils.lerp(targetYawRef.current, desiredYaw, 0.22);
+          targetPitchRef.current = THREE.MathUtils.lerp(targetPitchRef.current, desiredPitch, 0.2);
+        }
+      }
+    };
+
+    const onPointerUp = () => {
+      draggingRef.current = false;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keysRef.current.left = true;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keysRef.current.right = true;
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keysRef.current.left = false;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keysRef.current.right = false;
+    };
+
+    dom.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [gl.domElement]);
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.05);
+    if (keysRef.current.left) {
+      targetYawRef.current = THREE.MathUtils.clamp(targetYawRef.current + dt * 1.9, -1.32, 1.32);
+    }
+    if (keysRef.current.right) {
+      targetYawRef.current = THREE.MathUtils.clamp(targetYawRef.current - dt * 1.9, -1.32, 1.32);
+    }
+
+    currentYawRef.current = THREE.MathUtils.lerp(currentYawRef.current, targetYawRef.current, 0.12);
+    currentPitchRef.current = THREE.MathUtils.lerp(currentPitchRef.current, targetPitchRef.current, 0.12);
+
+    // Position camera inside our chair slightly forward of backrest at eye level
+    const dirToCenter = new THREE.Vector3(-seatPos[0], 0, -seatPos[2]).normalize();
+    const eyeX = seatPos[0] + dirToCenter.x * 0.55;
+    const eyeZ = seatPos[2] + dirToCenter.z * 0.55;
+    const eyeY = 1.62 + Math.sin(state.clock.elapsedTime * 1.6) * 0.015;
+    camera.position.set(eyeX, eyeY, eyeZ);
+
+    const totalYaw = baseAngle + currentYawRef.current;
+    const lookDist = 8;
+    const lookX = eyeX + Math.sin(totalYaw) * lookDist;
+    const lookZ = eyeZ + Math.cos(totalYaw) * lookDist;
+    const lookY = eyeY + Math.sin(currentPitchRef.current) * lookDist;
+    camera.lookAt(lookX, lookY, lookZ);
+
+    // Sync head look angle to other players at ~8Hz
+    const now = performance.now();
+    if (
+      onHeadLook &&
+      now - lastSentAtRef.current > 125 &&
+      Math.abs(currentYawRef.current - lastSentYawRef.current) > 0.04
+    ) {
+      lastSentAtRef.current = now;
+      lastSentYawRef.current = currentYawRef.current;
+      onHeadLook(currentYawRef.current);
+    }
+  });
+
+  return null;
+}
+
 function CampfireCenter({ isNight }: { isNight: boolean }) {
   const flameOuter = useRef<THREE.Mesh>(null);
   const flameInner = useRef<THREE.Mesh>(null);
@@ -35,218 +171,228 @@ function CampfireCenter({ isNight }: { isNight: boolean }) {
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
-    const flicker = Math.sin(t * 11) * 0.1 + Math.cos(t * 17) * 0.06;
+    const flicker = Math.sin(t * 10.5) * 0.12 + Math.cos(t * 16.3) * 0.07;
     if (flameOuter.current) {
-      flameOuter.current.scale.set(1 + flicker * 0.4, 1 + flicker * 1.1, 1 + flicker * 0.4);
-      flameOuter.current.rotation.y = t * 1.4;
+      flameOuter.current.scale.set(1 + flicker * 0.35, 1 + flicker * 1.0, 1 + flicker * 0.35);
+      flameOuter.current.rotation.y = t * 1.5;
     }
     if (flameInner.current) {
-      flameInner.current.scale.set(1 - flicker * 0.3, 1 + flicker * 0.9, 1 - flicker * 0.3);
-      flameInner.current.rotation.y = -t * 2.1;
+      flameInner.current.scale.set(1 - flicker * 0.25, 1 + flicker * 0.85, 1 - flicker * 0.25);
+      flameInner.current.rotation.y = -t * 2.2;
     }
     if (lightRef.current) {
-      lightRef.current.intensity = (isNight ? 4.8 : 3.2) + flicker * 4.5;
+      lightRef.current.intensity = (isNight ? 7.2 : 5.4) + flicker * 5.0;
     }
   });
 
-  const stones = useMemo(() => {
-    return Array.from({ length: 12 }, (_, i) => {
-      const a = (i / 12) * Math.PI * 2;
-      return { x: Math.cos(a) * 1.15, z: Math.sin(a) * 1.15, r: 0.22 + (i % 3) * 0.05 };
-    });
-  }, []);
-
   return (
     <group position={[0, 0, 0]}>
-      {/* Dynamic Firelight */}
-      <pointLight ref={lightRef} position={[0, 1.8, 0]} color="#ff8533" distance={30} decay={1.4} castShadow />
+      {/* Warm flickering campfire light reaching all 16 seated avatars clearly */}
+      <pointLight
+        ref={lightRef}
+        position={[0, 2.1, 0]}
+        color="#ff8c38"
+        distance={32}
+        decay={1.25}
+        castShadow
+      />
 
-      {/* Ring of stones */}
-      {stones.map((s, idx) => (
-        <mesh key={idx} position={[s.x, 0.14, s.z]} castShadow receiveShadow>
-          <dodecahedronGeometry args={[s.r, 0]} />
-          <meshStandardMaterial color="#475569" roughness={0.95} />
-        </mesh>
-      ))}
+      {/* Real GLB Medieval Lit Bonfire */}
+      <ModelErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          <NormalizedGLB path="/models/props/bonfire.glb" targetHeight={1.25} position={[0, 0, 0]} />
+        </Suspense>
+      </ModelErrorBoundary>
 
-      {/* Glowing ash bed */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
-        <circleGeometry args={[1.05, 20]} />
-        <meshStandardMaterial color="#27130d" emissive="#ea580c" emissiveIntensity={0.7} />
+      {/* Extra animated glowing fire core + rising sparks */}
+      <mesh ref={flameOuter} position={[0, 0.92, 0]}>
+        <coneGeometry args={[0.56, 1.35, 8]} />
+        <meshBasicMaterial color="#f97316" transparent opacity={0.78} />
       </mesh>
-
-      {/* Crossed Campfire Logs */}
-      {[0, 0.95, 2.05, 2.8].map((rot, i) => (
-        <mesh key={i} position={[0, 0.22, 0]} rotation={[0.45, rot, Math.PI / 2 - 0.3]} castShadow>
-          <cylinderGeometry args={[0.1, 0.12, 1.55, 8]} />
-          <meshStandardMaterial color="#3b2314" roughness={0.95} />
-        </mesh>
-      ))}
-
-      {/* Stylized Multi-layered Flames */}
-      <mesh ref={flameOuter} position={[0, 0.85, 0]}>
-        <coneGeometry args={[0.62, 1.5, 7]} />
-        <meshBasicMaterial color="#f97316" transparent opacity={0.85} />
+      <mesh ref={flameInner} position={[0, 0.72, 0]}>
+        <coneGeometry args={[0.32, 0.9, 7]} />
+        <meshBasicMaterial color="#fef08a" transparent opacity={0.92} />
       </mesh>
-      <mesh ref={flameInner} position={[0, 0.68, 0]}>
-        <coneGeometry args={[0.36, 1.05, 6]} />
-        <meshBasicMaterial color="#fde047" transparent opacity={0.95} />
-      </mesh>
-
-      {/* Rising Glowing Embers */}
-      <Sparkles count={45} scale={[2.4, 4.2, 2.4]} position={[0, 2.1, 0]} size={3.2} speed={1.1} color="#fb923c" />
+      <Sparkles count={55} scale={[2.6, 4.6, 2.6]} position={[0, 2.2, 0]} size={3.2} speed={1.1} color="#fb923c" />
     </group>
   );
 }
 
 function EnvironmentProps({ mapId, isNight }: { mapId: MapId; isNight: boolean }) {
   const outerRing = useMemo(() => {
-    return Array.from({ length: 18 }, (_, i) => {
-      const angle = (i / 18) * Math.PI * 2 + 0.14;
-      const dist = 12.2 + (i % 3) * 2.1;
+    return Array.from({ length: 16 }, (_, i) => {
+      const angle = (i / 16) * Math.PI * 2 + 0.18;
+      const dist = 12.8 + (i % 3) * 2.2;
       return {
         x: Math.cos(angle) * dist,
         z: Math.sin(angle) * dist,
         rotY: -angle + Math.PI / 2,
-        scale: 0.85 + (i % 4) * 0.22,
         idx: i,
       };
+    });
+  }, []);
+
+  const lanternPosts = useMemo(() => {
+    return Array.from({ length: 6 }, (_, i) => {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      return { x: Math.cos(a) * 9.2, z: Math.sin(a) * 9.2 };
     });
   }, []);
 
   const groundColor =
     mapId === 'village'
       ? isNight
-        ? '#181c28'
-        : '#262d38'
+        ? '#1a202c'
+        : '#2a3342'
       : mapId === 'forest'
         ? isNight
-          ? '#0f1f1c'
-          : '#19322c'
+          ? '#12241f'
+          : '#1e3a32'
         : isNight
-          ? '#161124'
-          : '#211936';
+          ? '#191329'
+          : '#251c3d';
 
-  const circleColor =
-    mapId === 'village' ? '#334155' : mapId === 'forest' ? '#1e3a34' : '#2e1d4a';
+  const clearingColor =
+    mapId === 'village' ? '#3a322d' : mapId === 'forest' ? '#233c33' : '#30204c';
 
   return (
     <group>
-      {/* Main Ground Plane */}
+      {/* Main Ground */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <circleGeometry args={[38, 48]} />
-        <meshStandardMaterial color={groundColor} roughness={0.95} />
+        <circleGeometry args={[42, 48]} />
+        <meshStandardMaterial color={groundColor} roughness={0.96} />
       </mesh>
 
-      {/* Inner Gathering Clearing */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]} receiveShadow>
-        <circleGeometry args={[8.4, 40]} />
-        <meshStandardMaterial color={circleColor} roughness={0.92} />
+      {/* Cozy Campfire Plaza Clearing */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} receiveShadow>
+        <circleGeometry args={[8.8, 44]} />
+        <meshStandardMaterial color={clearingColor} roughness={0.92} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
-        <ringGeometry args={[8.25, 8.5, 48]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+        <ringGeometry args={[8.6, 8.85, 48]} />
         <meshBasicMaterial
           color={mapId === 'village' ? '#f59e0b' : mapId === 'forest' ? '#34d399' : '#a78bfa'}
           transparent
-          opacity={0.28}
+          opacity={0.32}
         />
       </mesh>
 
-      {/* Blood Moon / Harvest Moon in the sky */}
-      <group position={[-12, 16, -24]}>
+      {/* Cozy Warm Lantern Posts around the plaza so every character & animal skin shines clearly */}
+      {lanternPosts.map((lp, idx) => (
+        <group key={idx} position={[lp.x, 0, lp.z]}>
+          <mesh position={[0, 1.5, 0]} castShadow>
+            <cylinderGeometry args={[0.07, 0.1, 3.0, 8]} />
+            <meshStandardMaterial color="#422c1d" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 2.95, 0]}>
+            <octahedronGeometry args={[0.24, 0]} />
+            <meshBasicMaterial color={mapId === 'cavern' ? '#c084fc' : '#fde68a'} />
+          </mesh>
+          {idx % 2 === 0 && (
+            <pointLight
+              position={[0, 2.8, 0]}
+              color={mapId === 'cavern' ? '#c084fc' : '#ffcf7d'}
+              intensity={2.2}
+              distance={14}
+              decay={1.8}
+            />
+          )}
+        </group>
+      ))}
+
+      {/* Giant Blood Moon / Golden Harvest Moon */}
+      <group position={[-12, 15, -26]}>
         <mesh>
-          <sphereGeometry args={[3.1, 24, 24]} />
+          <sphereGeometry args={[3.4, 24, 24]} />
           <meshBasicMaterial color={isNight ? '#ef4444' : '#fef3c7'} />
         </mesh>
-        <pointLight intensity={isNight ? 1.5 : 0.8} color={isNight ? '#ef4444' : '#fde68a'} distance={60} />
       </group>
 
-      {/* Map-specific scenic ring */}
-      {outerRing.map((item) => {
-        if (mapId === 'village' && item.idx % 3 === 0) {
-          // Medieval Village Cottage with glowing windows
-          return (
-            <group key={item.idx} position={[item.x, 0, item.z]} rotation={[0, item.rotY, 0]} scale={item.scale}>
-              <mesh position={[0, 1.5, 0]} castShadow receiveShadow>
-                <boxGeometry args={[3.2, 3.0, 2.8]} />
-                <meshStandardMaterial color="#332c38" roughness={0.9} />
-              </mesh>
-              <mesh position={[0, 3.7, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-                <coneGeometry args={[2.6, 1.9, 4]} />
-                <meshStandardMaterial color="#451a1a" roughness={0.85} />
-              </mesh>
-              {/* Warm lantern window */}
-              <mesh position={[0, 1.7, 1.42]}>
-                <planeGeometry args={[0.85, 0.9]} />
-                <meshBasicMaterial color={isNight ? '#fbbf24' : '#fde68a'} />
-              </mesh>
-            </group>
-          );
-        }
-
-        if (mapId === 'cavern') {
-          // Glowing Amethyst Crystals & Stalagmites
-          return (
-            <group key={item.idx} position={[item.x, 0, item.z]} rotation={[0, item.rotY, 0]} scale={item.scale}>
-              <mesh position={[0, 2.3, 0]} rotation={[0.1, 0, 0.08]} castShadow>
-                <coneGeometry args={[0.85, 4.8, 6]} />
-                <meshStandardMaterial
-                  color="#6d28d9"
-                  emissive="#a855f7"
-                  emissiveIntensity={isNight ? 0.65 : 0.35}
-                  roughness={0.25}
-                  metalness={0.35}
+      {/* Real GLB Scenery Props around the outer ring */}
+      <ModelErrorBoundary fallback={null}>
+        <Suspense fallback={null}>
+          {outerRing.map((item) => {
+            if (mapId === 'village') {
+              if (item.idx % 4 === 0) {
+                return (
+                  <NormalizedGLB
+                    key={item.idx}
+                    path={item.idx % 8 === 0 ? '/models/props/inn.glb' : '/models/props/house1.glb'}
+                    targetHeight={5.8}
+                    position={[item.x, 0, item.z]}
+                    rotationY={item.rotY}
+                  />
+                );
+              }
+              if (item.idx % 4 === 2) {
+                return (
+                  <NormalizedGLB
+                    key={item.idx}
+                    path="/models/props/house2.glb"
+                    targetHeight={5.2}
+                    position={[item.x, 0, item.z]}
+                    rotationY={item.rotY}
+                  />
+                );
+              }
+              return (
+                <NormalizedGLB
+                  key={item.idx}
+                  path={item.idx % 2 === 0 ? '/models/props/tree1.glb' : '/models/props/tree2.glb'}
+                  targetHeight={5.6}
+                  position={[item.x, 0, item.z]}
+                  rotationY={item.rotY}
                 />
-              </mesh>
-              <mesh position={[0.9, 1.1, 0.4]} rotation={[-0.2, 0.4, -0.25]}>
-                <coneGeometry args={[0.45, 2.4, 5]} />
-                <meshStandardMaterial
-                  color="#ec4899"
-                  emissive="#f472b6"
-                  emissiveIntensity={0.55}
-                  roughness={0.25}
-                />
-              </mesh>
-            </group>
-          );
-        }
+              );
+            }
 
-        // Pine trees (for Forest & Village backdrop) + Glowing mushrooms in Forest
-        return (
-          <group key={item.idx} position={[item.x, 0, item.z]} scale={item.scale}>
-            <mesh position={[0, 1.1, 0]} castShadow>
-              <cylinderGeometry args={[0.25, 0.38, 2.2, 7]} />
-              <meshStandardMaterial color="#3b271c" roughness={0.95} />
-            </mesh>
-            <mesh position={[0, 3.0, 0]} castShadow>
-              <coneGeometry args={[1.6, 3.2, 7]} />
-              <meshStandardMaterial color={mapId === 'forest' ? '#0f3d33' : '#182c2b'} roughness={0.9} />
-            </mesh>
-            <mesh position={[0, 4.6, 0]} castShadow>
-              <coneGeometry args={[1.15, 2.5, 7]} />
-              <meshStandardMaterial color={mapId === 'forest' ? '#115e59' : '#1e3a3a'} roughness={0.9} />
-            </mesh>
-            {mapId === 'forest' && item.idx % 2 === 0 && (
-              <group position={[1.1, 0, 0.9]}>
-                <mesh position={[0, 0.3, 0]}>
-                  <cylinderGeometry args={[0.09, 0.12, 0.6, 7]} />
-                  <meshStandardMaterial color="#cbd5e1" />
-                </mesh>
-                <mesh position={[0, 0.65, 0]}>
-                  <sphereGeometry args={[0.35, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
-                  <meshStandardMaterial color="#2dd4bf" emissive="#14b8a6" emissiveIntensity={0.85} />
+            if (mapId === 'forest') {
+              return (
+                <group key={item.idx} position={[item.x, 0, item.z]} rotation={[0, item.rotY, 0]}>
+                  <NormalizedGLB
+                    path={item.idx % 2 === 0 ? '/models/props/tree2.glb' : '/models/props/tree1.glb'}
+                    targetHeight={6.2}
+                    position={[0, 0, 0]}
+                  />
+                  {item.idx % 2 === 0 && (
+                    <NormalizedGLB
+                      path="/models/props/mushroom.glb"
+                      targetHeight={1.25}
+                      position={[1.5, 0, 1.4]}
+                    />
+                  )}
+                </group>
+              );
+            }
+
+            // Cavern map: Crystal clusters + boulders
+            return (
+              <group key={item.idx} position={[item.x, 0, item.z]} rotation={[0, item.rotY, 0]}>
+                <NormalizedGLB path="/models/props/rock1.glb" targetHeight={3.4} position={[0, 0, 0]} />
+                <mesh position={[0.4, 2.5, 0.3]} rotation={[0.15, 0.2, 0.1]}>
+                  <coneGeometry args={[0.7, 4.4, 6]} />
+                  <meshStandardMaterial
+                    color="#7c3aed"
+                    emissive="#a855f7"
+                    emissiveIntensity={0.7}
+                    roughness={0.2}
+                    metalness={0.35}
+                  />
                 </mesh>
               </group>
-            )}
-          </group>
-        );
-      })}
+            );
+          })}
 
-      {/* Ambient map sparkles */}
+          {/* Cozy village foreground props (barrels, cauldron) */}
+          <NormalizedGLB path="/models/props/barrel.glb" targetHeight={1.0} position={[8.2, 0, -4.5]} />
+          <NormalizedGLB path="/models/props/cauldron.glb" targetHeight={0.95} position={[-8.1, 0, -4.8]} />
+        </Suspense>
+      </ModelErrorBoundary>
+
       <Sparkles
-        count={60}
-        scale={[22, 7, 22]}
-        position={[0, 3.2, 0]}
+        count={65}
+        scale={[24, 7, 24]}
+        position={[0, 3.0, 0]}
         size={2.2}
         speed={0.35}
         color={mapId === 'forest' ? '#5eead4' : mapId === 'cavern' ? '#c084fc' : '#fde68a'}
@@ -260,12 +406,14 @@ interface SeatedPlayer3DProps {
   angle: number;
   radius: number;
   isMe: boolean;
+  hideAvatarBody: boolean;
   isSelected: boolean;
   isSecondarySelected: boolean;
   isWolfTeammate: boolean;
   isLover: boolean;
   canClick: boolean;
   phase: GamePhase;
+  syncedHeadYaw: number;
   onClick: () => void;
 }
 
@@ -274,33 +422,38 @@ function SeatedPlayer3D({
   angle,
   radius,
   isMe,
+  hideAvatarBody,
   isSelected,
   isSecondarySelected,
   isWolfTeammate,
   isLover,
   canClick,
   phase,
+  syncedHeadYaw,
   onClick,
 }: SeatedPlayer3DProps) {
   const [hovered, setHovered] = useState(false);
 
   const x = Math.cos(angle) * radius;
   const z = Math.sin(angle) * radius;
-  // Face directly inward toward the campfire at (0,0,0)
   const facingY = Math.atan2(-x, -z);
 
   const revealedDef = player.revealedRole ? ROLES[player.revealedRole] : null;
   const emoteInfo = player.activeEmote ? EMOTE_META[player.activeEmote.type] : null;
 
+  // In First-Person mode, hide ONLY our own character mesh so the camera doesn't clip inside our own head,
+  // while still keeping our companion pet visible right next to our seat!
   return (
     <group
       position={[x, 0, z]}
       rotation={[0, facingY, 0]}
       onClick={(e) => {
+        if (hideAvatarBody) return;
         e.stopPropagation();
         onClick();
       }}
       onPointerOver={(e) => {
+        if (hideAvatarBody) return;
         e.stopPropagation();
         if (canClick) {
           setHovered(true);
@@ -312,84 +465,93 @@ function SeatedPlayer3D({
         document.body.style.cursor = 'auto';
       }}
     >
-      <Character3D
-        skinId={player.skinId}
-        isAlive={player.isAlive}
-        isHighlighted={hovered || isMe || isSecondarySelected}
-        isSelected={isSelected}
-        isSpeaking={player.isSpeaking}
-        isWolfTeammate={isWolfTeammate && phase !== 'LOBBY'}
-      />
+      <group visible={!hideAvatarBody}>
+        <Character3D
+          skinId={player.skinId}
+          isAlive={player.isAlive}
+          isHighlighted={hovered || isMe || isSecondarySelected}
+          isSelected={isSelected}
+          isSpeaking={player.isSpeaking}
+          isWolfTeammate={isWolfTeammate && phase !== 'LOBBY'}
+          headYaw={syncedHeadYaw}
+          showChair
+          seed={player.seatIndex + 1}
+        />
+      </group>
 
-      {/* Companion 3D Pet sitting beside player */}
+      {/* Companion 3D Pet sitting beside chair */}
       {player.petId !== 'none' && (
-        <Pet3D petId={player.petId} position={[0.78, 0, 0.25]} scale={0.95} ghostMode={!player.isAlive} />
+        <Pet3D
+          petId={player.petId}
+          position={[0.98, 0, 0.36]}
+          scale={0.98}
+          ghostMode={!player.isAlive}
+          seed={player.seatIndex + 5}
+        />
       )}
 
-      {/* Compact Agrou-style floating nameplate & badges (strictly below HUD z-30) */}
+      {/* Keep Html portal stably mounted (toggle visibility via CSS) to prevent React 19 removeChild errors */}
       <Html
-        position={[0, 2.35, 0]}
+        position={[0, 2.38, 0]}
         center
-        distanceFactor={12}
+        distanceFactor={11.5}
         zIndexRange={[8, 1]}
         style={{ pointerEvents: 'none', userSelect: 'none' }}
       >
-        <div className="flex flex-col items-center gap-0.5 whitespace-nowrap">
-          {/* Active Emote Bubble */}
-          {emoteInfo && (
-            <div className="animate-bounce rounded-full bg-amber-500/95 text-slate-950 px-2 py-0.5 text-[10px] font-bold shadow-lg border border-amber-200">
-              {emoteInfo.icon} {emoteInfo.label}
-              {player.activeEmote?.targetName ? ` ${player.activeEmote.targetName}` : ''}
-            </div>
-          )}
-
-          {/* Vote Count Pill */}
-          {phase === 'DAY_VOTE' && player.votesAgainst > 0 && (
-            <div className="rounded-full bg-rose-600 text-white px-2 py-0.5 text-[11px] font-extrabold shadow-lg border border-rose-300 animate-pulse">
-              🔥 {player.votesAgainst} phiếu
-            </div>
-          )}
-
-          {/* Nameplate */}
-          <div
-            className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold backdrop-blur-md border shadow-md transition-all ${
-              isSelected
-                ? 'bg-rose-600/95 border-rose-200 text-white scale-110'
-                : isSecondarySelected
-                  ? 'bg-pink-600/95 border-pink-200 text-white scale-105'
-                  : !player.isAlive
-                    ? 'bg-slate-900/75 border-cyan-500/35 text-cyan-200/75 line-through'
-                    : isMe
-                      ? 'bg-amber-950/90 border-amber-400 text-amber-200'
-                      : 'bg-slate-950/80 border-slate-600/60 text-slate-100'
-            }`}
-          >
-            {player.isHost && <span title="Chủ phòng">👑</span>}
-            {isWolfTeammate && phase !== 'LOBBY' && <span>🐺</span>}
-            {isLover && <span>💘</span>}
-            {player.isCursedByCrow && <span>🪶</span>}
-            <span>{player.displayName}</span>
-            <span className="text-[10px] text-amber-300/80">Lv.{player.level}</span>
-            {phase === 'LOBBY' && !player.isHost && (
-              <span className={player.isReady ? 'text-emerald-400' : 'text-slate-400'}>
-                {player.isReady ? '✓' : '…'}
-              </span>
+        <div className={hideAvatarBody ? 'hidden' : 'flex flex-col items-center gap-0.5 whitespace-nowrap'}>
+            {emoteInfo && (
+              <div className="animate-bounce rounded-full bg-amber-400 text-slate-950 px-2 py-0.5 text-[10px] font-extrabold shadow-lg border border-amber-100">
+                {emoteInfo.icon} {emoteInfo.label}
+                {player.activeEmote?.targetName ? ` ${player.activeEmote.targetName}` : ''}
+              </div>
             )}
-          </div>
 
-          {/* Revealed Role Badge */}
-          {revealedDef && (
+            {phase === 'DAY_VOTE' && player.votesAgainst > 0 && (
+              <div className="rounded-full bg-rose-600 text-white px-2.5 py-0.5 text-[11px] font-extrabold shadow-lg border border-rose-200 animate-pulse">
+                🔥 {player.votesAgainst} phiếu
+              </div>
+            )}
+
             <div
-              className="rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide shadow"
-              style={{
-                backgroundColor: `${revealedDef.accentColor}e6`,
-                color: '#fff',
-                border: `1px solid ${revealedDef.color}`,
-              }}
+              className={`flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold backdrop-blur-md border shadow-md transition-all ${
+                isSelected
+                  ? 'bg-rose-600/95 border-rose-200 text-white scale-110'
+                  : isSecondarySelected
+                    ? 'bg-pink-600/95 border-pink-200 text-white scale-105'
+                    : !player.isAlive
+                      ? 'bg-slate-950/75 border-cyan-500/40 text-cyan-200/75 line-through'
+                      : player.isSpeaking
+                        ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-emerald-500/30'
+                        : isMe
+                          ? 'bg-amber-950/90 border-amber-400 text-amber-200'
+                          : 'bg-black/75 border-white/15 text-slate-100'
+              }`}
             >
-              {revealedDef.name}
+              {player.isSpeaking && <span className="text-emerald-400">🎙️</span>}
+              {player.isHost && <span>👑</span>}
+              {isWolfTeammate && phase !== 'LOBBY' && <span>🐺</span>}
+              {isLover && <span>💘</span>}
+              {player.isCursedByCrow && <span>🪶</span>}
+              <span>{player.displayName}</span>
+              {phase === 'LOBBY' && !player.isHost && (
+                <span className={player.isReady ? 'text-emerald-400' : 'text-slate-400'}>
+                  {player.isReady ? '✓' : '…'}
+                </span>
+              )}
             </div>
-          )}
+
+            {revealedDef && (
+              <div
+                className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shadow"
+                style={{
+                  backgroundColor: `${revealedDef.accentColor}eb`,
+                  color: '#fff',
+                  border: `1px solid ${revealedDef.color}`,
+                }}
+              >
+                {revealedDef.name}
+              </div>
+            )}
         </div>
       </Html>
     </group>
@@ -406,48 +568,70 @@ export function CampfireScene({
   wolfTeammateIds,
   loverPartnerId,
   canSelectTargets,
+  firstPersonMode,
+  isSleepingAtNight,
+  remoteHeadYaws,
+  onHeadLook,
   onSelectPlayer,
 }: CampfireSceneProps) {
   const isNight = phase === 'NIGHT' || phase === 'ROLE_REVEAL';
   const isDawn = phase === 'DAWN_REPORT';
 
-  const bgColor = isNight ? '#060712' : isDawn ? '#221424' : '#0f1629';
-  const fogColor = isNight ? '#070815' : isDawn ? '#2d192c' : '#131d35';
+  const bgColor = isNight ? '#070815' : isDawn ? '#261528' : '#10182b';
+  const fogColor = isNight ? '#090a1a' : isDawn ? '#301a2f' : '#142038';
 
-  // Arrange players smoothly around the campfire circle (scales cleanly from 4 up to 16 players!)
   const slotCount = Math.max(8, players.length);
-  const radius = players.length > 12 ? 6.5 : 5.7;
+  const radius = players.length > 12 ? 6.8 : 5.9;
+
+  // Compute my seat coordinates for First-Person Seated Agrou Camera
+  const myIndex = players.findIndex((p) => p.id === myPlayerId);
+  const mySeatPos = useMemo<[number, number, number]>(() => {
+    const idx = myIndex >= 0 ? myIndex : 0;
+    const angle = (idx / slotCount) * Math.PI * 2 + Math.PI / 2;
+    return [Math.cos(angle) * radius, 0, Math.sin(angle) * radius];
+  }, [myIndex, slotCount, radius]);
+
+  const useFpv = firstPersonMode && myIndex >= 0;
 
   return (
     <div className="relative z-0 isolate h-full w-full select-none">
       <Canvas
         shadows
         dpr={[1, 1.5]}
-        camera={{ position: [0, 9.2, 16.2], fov: 44 }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        camera={{ position: [0, 8.6, 15.2], fov: useFpv ? 62 : 44 }}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMappingExposure: isSleepingAtNight ? 0.65 : 1.15 }}
       >
         <color attach="background" args={[bgColor]} />
         <fog attach="fog" args={[fogColor, 18, 48]} />
 
-        {/* Dynamic Phase Lighting */}
-        <ambientLight intensity={isNight ? 0.44 : isDawn ? 0.62 : 0.75} color={isNight ? '#818cf8' : isDawn ? '#fda4af' : '#bfdbfe'} />
+        {/* Rich Warm + Moonlit PBR Lighting so every 3D animal & skin pops clearly */}
+        <ambientLight
+          intensity={isSleepingAtNight ? 0.25 : isNight ? 0.58 : isDawn ? 0.72 : 0.88}
+          color={isNight ? '#a5b4fc' : isDawn ? '#fecdd3' : '#e0f2fe'}
+        />
         <hemisphereLight
           args={[
-            isNight ? '#4338ca' : isDawn ? '#fb923c' : '#60a5fa',
-            '#1e1b2e',
-            isNight ? 0.5 : 0.65,
+            isNight ? '#4f46e5' : isDawn ? '#fb923c' : '#93c5fd',
+            '#2b1e1a',
+            isSleepingAtNight ? 0.35 : 0.75,
           ]}
         />
         <directionalLight
-          position={isNight ? [-10, 14, -14] : [10, 14, 8]}
-          intensity={isNight ? 0.65 : isDawn ? 1.15 : 1.05}
-          color={isNight ? '#fca5a5' : isDawn ? '#fdba74' : '#fef08a'}
+          position={isNight ? [-10, 15, -14] : [10, 15, 10]}
+          intensity={isSleepingAtNight ? 0.45 : isNight ? 0.95 : 1.35}
+          color={isNight ? '#fca5a5' : isDawn ? '#fed7aa' : '#fef9c3'}
           castShadow
           shadow-mapSize-width={1024}
           shadow-mapSize-height={1024}
         />
 
-        <Stars radius={65} depth={35} count={isNight ? 1800 : 700} factor={3.2} saturation={0.4} fade speed={0.8} />
+        {/* Procedural Lightformers give realistic rim sheen on GLB animal fur & armor */}
+        <Environment resolution={128}>
+          <Lightformer form="ring" intensity={isNight ? 1.2 : 1.8} position={[0, 8, 0]} scale={14} color={isNight ? '#818cf8' : '#fde68a'} />
+          <Lightformer form="circle" intensity={2.2} position={[0, 2, 0]} scale={4} color="#fb923c" />
+        </Environment>
+
+        <Stars radius={68} depth={35} count={isNight ? 2000 : 800} factor={3.2} saturation={0.4} fade speed={0.8} />
 
         <Suspense fallback={null}>
           <EnvironmentProps mapId={mapId} isNight={isNight} />
@@ -455,34 +639,52 @@ export function CampfireScene({
 
           {players.map((player, idx) => {
             const angle = (idx / slotCount) * Math.PI * 2 + Math.PI / 2;
+            const isMe = player.id === myPlayerId;
             return (
               <SeatedPlayer3D
                 key={player.id}
                 player={player}
                 angle={angle}
                 radius={radius}
-                isMe={player.id === myPlayerId}
+                isMe={isMe}
+                hideAvatarBody={useFpv && isMe}
                 isSelected={player.id === selectedTargetId}
                 isSecondarySelected={player.id === secondaryTargetId}
                 isWolfTeammate={wolfTeammateIds.includes(player.id)}
                 isLover={player.id === loverPartnerId}
                 canClick={canSelectTargets}
                 phase={phase}
+                syncedHeadYaw={remoteHeadYaws[player.id] ?? player.headYaw ?? 0}
                 onClick={() => onSelectPlayer(player)}
               />
             );
           })}
         </Suspense>
 
-        <OrbitControls
-          enablePan={false}
-          minDistance={6.5}
-          maxDistance={19}
-          minPolarAngle={Math.PI / 6}
-          maxPolarAngle={Math.PI / 2.25}
-          target={[0, 1.0, 0]}
-        />
+        {useFpv ? (
+          <FirstPersonSeatedCamera seatPos={mySeatPos} onHeadLook={onHeadLook} />
+        ) : (
+          <OrbitControls
+            enablePan={false}
+            minDistance={6.5}
+            maxDistance={19}
+            minPolarAngle={Math.PI / 6}
+            maxPolarAngle={Math.PI / 2.25}
+            target={[0, 1.0, 0]}
+          />
+        )}
       </Canvas>
+
+      {/* Atmospheric Sleep Eyelid Vignette during Night when waiting for your role turn */}
+      {isSleepingAtNight && (
+        <div
+          className="pointer-events-none fixed inset-0 z-10 transition-opacity duration-700"
+          style={{
+            background:
+              'radial-gradient(ellipse at center, rgba(6,7,18,0.18) 25%, rgba(4,5,14,0.82) 85%, rgba(2,3,10,0.95) 100%)',
+          }}
+        />
+      )}
     </div>
   );
 }

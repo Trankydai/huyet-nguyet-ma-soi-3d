@@ -4,23 +4,30 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { Pool } from 'pg';
-
-const __dbFilename = fileURLToPath(import.meta.url);
-const __dbDirname = path.dirname(__dbFilename);
-const PROJECT_ROOT = path.resolve(__dbDirname, '../../..');
 import {
   DAILY_BONUS_COINS,
+  GACHA_MULTI_COST,
+  GACHA_PITY_LIMIT,
+  GACHA_SINGLE_COST,
   PETS,
   SKINS,
   STARTER_COINS,
   TITLES,
   applyXpGain,
+  normalizePetId,
+  normalizeSkinId,
   xpRequiredForLevel,
+  type CosmeticRarity,
   type Faction,
+  type GachaDropResult,
   type MapId,
   type RoleId,
   type UserProfile,
 } from '@werewolf/shared';
+
+const __dbFilename = fileURLToPath(import.meta.url);
+const __dbDirname = path.dirname(__dbFilename);
+const PROJECT_ROOT = path.resolve(__dbDirname, '../../..');
 
 export interface DbUserRow {
   id: string;
@@ -31,6 +38,7 @@ export interface DbUserRow {
   level: number;
   xp: number;
   coins: number;
+  gacha_pity: number;
   equipped_skin: string;
   equipped_pet: string;
   equipped_title: string;
@@ -84,6 +92,13 @@ export interface ParticipantRecordInput {
   xpEarned: number;
   coinsEarned: number;
 }
+
+const DUPLICATE_REFUND: Record<CosmeticRarity, number> = {
+  common: 40,
+  rare: 60,
+  epic: 90,
+  legendary: 150,
+};
 
 class DatabaseService {
   private mode: 'sqlite' | 'postgres' = 'sqlite';
@@ -167,7 +182,8 @@ class DatabaseService {
         level INTEGER NOT NULL DEFAULT 1,
         xp INTEGER NOT NULL DEFAULT 0,
         coins INTEGER NOT NULL DEFAULT ${STARTER_COINS},
-        equipped_skin TEXT NOT NULL DEFAULT 'villager_classic',
+        gacha_pity INTEGER NOT NULL DEFAULT 0,
+        equipped_skin TEXT NOT NULL DEFAULT 'farmer_classic',
         equipped_pet TEXT NOT NULL DEFAULT 'none',
         equipped_title TEXT NOT NULL DEFAULT 'tan_thu',
         games_played INTEGER NOT NULL DEFAULT 0,
@@ -216,13 +232,19 @@ class DatabaseService {
     for (const stmt of statements) {
       await this.execute(stmt);
     }
+
+    // Safe forward migration for existing DBs missing gacha_pity
+    try {
+      await this.execute(`ALTER TABLE users ADD COLUMN gacha_pity INTEGER NOT NULL DEFAULT 0`);
+    } catch {
+      // Column already exists
+    }
   }
 
   private canClaimDaily(lastDailyClaim: string | null): boolean {
     if (!lastDailyClaim) return true;
     const lastDate = new Date(lastDailyClaim);
-    const diffMs = Date.now() - lastDate.getTime();
-    return diffMs >= 20 * 60 * 60 * 1000;
+    return Date.now() - lastDate.getTime() >= 20 * 60 * 60 * 1000;
   }
 
   async createUser(params: {
@@ -237,9 +259,9 @@ class DatabaseService {
     await this.execute(
       `INSERT INTO users (
         id, username, display_name, password_hash, is_guest,
-        level, xp, coins, equipped_skin, equipped_pet, equipped_title,
+        level, xp, coins, gacha_pity, equipped_skin, equipped_pet, equipped_title,
         created_at, last_login_at
-      ) VALUES (?, ?, ?, ?, ?, 1, 0, ?, 'villager_classic', 'none', 'tan_thu', ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, 1, 0, ?, 0, 'farmer_classic', 'none', 'tan_thu', ?, ?)`,
       [
         id,
         params.username.toLowerCase(),
@@ -252,9 +274,8 @@ class DatabaseService {
       ]
     );
 
-    // Grant starter items
     const starters: Array<[string, string]> = [
-      ['skin', 'villager_classic'],
+      ['skin', 'farmer_classic'],
       ['pet', 'none'],
       ['title', 'tan_thu'],
     ];
@@ -298,13 +319,13 @@ class DatabaseService {
       [userId]
     );
 
-    const ownedSkins = new Set<string>(['villager_classic']);
+    const ownedSkins = new Set<string>(['farmer_classic']);
     const ownedPets = new Set<string>(['none']);
     const ownedTitles = new Set<string>(['tan_thu']);
 
     for (const item of inv) {
-      if (item.item_type === 'skin') ownedSkins.add(item.item_id);
-      if (item.item_type === 'pet') ownedPets.add(item.item_id);
+      if (item.item_type === 'skin') ownedSkins.add(normalizeSkinId(item.item_id));
+      if (item.item_type === 'pet') ownedPets.add(normalizePetId(item.item_id));
       if (item.item_type === 'title') ownedTitles.add(item.item_id);
     }
 
@@ -317,8 +338,9 @@ class DatabaseService {
       xp: Number(row.xp),
       xpForNextLevel: xpRequiredForLevel(Number(row.level)),
       coins: Number(row.coins),
-      equippedSkin: row.equipped_skin,
-      equippedPet: row.equipped_pet,
+      gachaPity: Number(row.gacha_pity ?? 0),
+      equippedSkin: normalizeSkinId(row.equipped_skin),
+      equippedPet: normalizePetId(row.equipped_pet),
       equippedTitle: row.equipped_title,
       ownedSkins: Array.from(ownedSkins),
       ownedPets: Array.from(ownedPets),
@@ -362,11 +384,13 @@ class DatabaseService {
     if (itemType === 'skin') {
       const item = SKINS.find((s) => s.id === itemId);
       if (!item) throw new Error('Skin không tồn tại.');
+      if (item.gachaOnly) throw new Error('Skin độc quyền này chỉ có thể mở từ Rương Quay Thưởng!');
       if (profile.ownedSkins.includes(itemId)) throw new Error('Bạn đã sở hữu skin này.');
       price = item.price;
     } else if (itemType === 'pet') {
       const item = PETS.find((p) => p.id === itemId);
       if (!item) throw new Error('Thú cưng không tồn tại.');
+      if (item.gachaOnly) throw new Error('Thú cưng hiếm này chỉ có thể mở từ Rương Quay Thưởng!');
       if (profile.ownedPets.includes(itemId)) throw new Error('Bạn đã sở hữu thú cưng này.');
       price = item.price;
     } else if (itemType === 'title') {
@@ -391,7 +415,6 @@ class DatabaseService {
       [crypto.randomUUID(), userId, itemType, itemId, now]
     );
 
-    // Auto-equip newly purchased cosmetic for instant gratification
     if (itemType === 'skin') {
       await this.execute(`UPDATE users SET equipped_skin = ? WHERE id = ?`, [itemId, userId]);
     } else if (itemType === 'pet') {
@@ -403,6 +426,132 @@ class DatabaseService {
     const updated = await this.getUserProfile(userId);
     if (!updated) throw new Error('Lỗi tải hồ sơ.');
     return updated;
+  }
+
+  async rollGacha(
+    userId: string,
+    count: 1 | 5
+  ): Promise<{ profile: UserProfile; drops: GachaDropResult[] }> {
+    const profile = await this.getUserProfile(userId);
+    if (!profile) throw new Error('Không tìm thấy người chơi.');
+
+    const cost = count === 5 ? GACHA_MULTI_COST : GACHA_SINGLE_COST;
+    if (profile.coins < cost) {
+      throw new Error(`Không đủ Vàng để quay (cần ${cost} Vàng, hiện có ${profile.coins} Vàng).`);
+    }
+
+    // Build Gacha candidate pools by rarity (all non-default skins & pets)
+    type PoolItem = {
+      itemType: 'skin' | 'pet';
+      itemId: string;
+      name: string;
+      rarity: CosmeticRarity;
+      modelPath: string;
+      accentColor: string;
+      gachaOnly: boolean;
+    };
+
+    const allPool: PoolItem[] = [
+      ...SKINS.filter((s) => s.id !== 'farmer_classic').map((s) => ({
+        itemType: 'skin' as const,
+        itemId: s.id,
+        name: s.name,
+        rarity: s.rarity,
+        modelPath: s.modelPath,
+        accentColor: s.accentColor,
+        gachaOnly: Boolean(s.gachaOnly),
+      })),
+      ...PETS.filter((p) => p.id !== 'none' && p.modelPath).map((p) => ({
+        itemType: 'pet' as const,
+        itemId: p.id,
+        name: p.name,
+        rarity: p.rarity,
+        modelPath: p.modelPath!,
+        accentColor: p.accentColor,
+        gachaOnly: Boolean(p.gachaOnly),
+      })),
+    ];
+
+    const byRarity: Record<CosmeticRarity, PoolItem[]> = {
+      common: allPool.filter((x) => x.rarity === 'common'),
+      rare: allPool.filter((x) => x.rarity === 'rare'),
+      epic: allPool.filter((x) => x.rarity === 'epic'),
+      legendary: allPool.filter((x) => x.rarity === 'legendary'),
+    };
+
+    const ownedSkins = new Set(profile.ownedSkins);
+    const ownedPets = new Set(profile.ownedPets);
+    let pity = profile.gachaPity;
+    let coinDelta = -cost;
+    const drops: GachaDropResult[] = [];
+    const now = new Date().toISOString();
+
+    for (let i = 0; i < count; i++) {
+      pity += 1;
+      let rarity: CosmeticRarity;
+
+      if (pity >= GACHA_PITY_LIMIT) {
+        rarity = crypto.randomInt(0, 100) < 38 ? 'legendary' : 'epic';
+      } else {
+        const roll = crypto.randomInt(0, 1000);
+        if (roll < 70) rarity = 'legendary'; // 7%
+        else if (roll < 240) rarity = 'epic'; // 17%
+        else if (roll < 560) rarity = 'rare'; // 32%
+        else rarity = 'common'; // 44%
+      }
+
+      if (rarity === 'epic' || rarity === 'legendary') {
+        pity = 0;
+      }
+
+      // Slightly weight unowned & gacha-exclusive items inside the chosen tier
+      const tierPool = byRarity[rarity];
+      const weighted: PoolItem[] = [];
+      for (const item of tierPool) {
+        const alreadyOwned =
+          item.itemType === 'skin' ? ownedSkins.has(item.itemId) : ownedPets.has(item.itemId);
+        const weight = (item.gachaOnly ? 3 : 1) * (alreadyOwned ? 1 : 2);
+        for (let w = 0; w < weight; w++) weighted.push(item);
+      }
+      const picked = weighted[crypto.randomInt(0, weighted.length)];
+      const isDuplicate =
+        picked.itemType === 'skin' ? ownedSkins.has(picked.itemId) : ownedPets.has(picked.itemId);
+
+      let refundCoins = 0;
+      if (isDuplicate) {
+        refundCoins = DUPLICATE_REFUND[picked.rarity];
+        coinDelta += refundCoins;
+      } else {
+        if (picked.itemType === 'skin') ownedSkins.add(picked.itemId);
+        else ownedPets.add(picked.itemId);
+        await this.execute(
+          `INSERT INTO inventory (id, user_id, item_type, item_id, acquired_at) VALUES (?, ?, ?, ?, ?)`,
+          [crypto.randomUUID(), userId, picked.itemType, picked.itemId, now]
+        );
+      }
+
+      drops.push({
+        itemType: picked.itemType,
+        itemId: picked.itemId,
+        name: picked.name,
+        rarity: picked.rarity,
+        modelPath: picked.modelPath,
+        accentColor: picked.accentColor,
+        isDuplicate,
+        refundCoins,
+        isGachaExclusive: picked.gachaOnly,
+      });
+    }
+
+    await this.execute(`UPDATE users SET coins = coins + ?, gacha_pity = ? WHERE id = ?`, [
+      coinDelta,
+      pity,
+      userId,
+    ]);
+
+    const updated = await this.getUserProfile(userId);
+    if (!updated) throw new Error('Lỗi tải hồ sơ.');
+    return { profile: updated, drops };
   }
 
   async equipItem(
@@ -549,8 +698,8 @@ class DatabaseService {
         gamesPlayed: played,
         gamesWon: won,
         winRate: played > 0 ? Math.round((won / played) * 100) : 0,
-        equippedSkin: r.equipped_skin,
-        equippedPet: r.equipped_pet,
+        equippedSkin: normalizeSkinId(r.equipped_skin),
+        equippedPet: normalizePetId(r.equipped_pet),
         equippedTitle: r.equipped_title,
       };
     });

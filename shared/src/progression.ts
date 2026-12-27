@@ -1,8 +1,11 @@
-export const STARTER_COINS = 300;
-export const DAILY_BONUS_COINS = 100;
+export const STARTER_COINS = 120;
+export const DAILY_BONUS_COINS = 40;
+export const GACHA_SINGLE_COST = 100;
+export const GACHA_MULTI_COST = 450; // 5 spins bundle
+export const GACHA_PITY_LIMIT = 10;
 
 export function xpRequiredForLevel(level: number): number {
-  return 100 + Math.max(0, level - 1) * 60;
+  return 100 + Math.max(0, level - 1) * 75;
 }
 
 export function applyXpGain(
@@ -28,28 +31,31 @@ export function applyXpGain(
   };
 }
 
+/**
+ * Rebalanced scarce economy so skins & Gacha mystery chests feel truly rewarding!
+ */
 export function calculateMatchRewards(params: {
   won: boolean;
   survived: boolean;
   isSoloWin: boolean;
   playerCount: number;
 }): { xp: number; coins: number } {
-  const scaleBonus = Math.min(25, Math.max(0, (params.playerCount - 4) * 2));
-  let xp = 40 + scaleBonus;
-  let coins = 35 + Math.floor(scaleBonus * 0.8);
+  const scaleBonus = Math.min(8, Math.max(0, Math.floor((params.playerCount - 4) * 0.7)));
+  let xp = 30 + scaleBonus * 2;
+  let coins = 12 + scaleBonus;
 
   if (params.survived) {
-    xp += 25;
-    coins += 20;
+    xp += 20;
+    coins += 8;
   }
 
   if (params.won) {
     if (params.isSoloWin) {
-      xp += 130;
-      coins += 120;
+      xp += 100;
+      coins += 45;
     } else {
-      xp += 80;
-      coins += 75;
+      xp += 60;
+      coins += 25;
     }
   }
 

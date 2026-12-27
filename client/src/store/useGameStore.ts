@@ -1,12 +1,55 @@
 import { create } from 'zustand';
 import type { RoomListItem, RoomStateSnapshot, UserProfile } from '@werewolf/shared';
+import type { VoiceMode } from '../lib/voiceManager';
 
-export type ActiveTab = 'lobby' | 'shop' | 'roles' | 'profile';
+export type ActiveTab = 'lobby' | 'shop' | 'gacha' | 'roles' | 'profile';
 
 interface ToastMessage {
   id: number;
   type: 'info' | 'success' | 'error';
   text: string;
+}
+
+export interface AudioPrefs {
+  voiceMode: VoiceMode;
+  pttKey: string; // KeyboardEvent.code e.g. 'KeyV'
+  vadThreshold: number; // 2..50
+  masterVoiceVolume: number; // 0..1.5
+  sfxEnabled: boolean;
+  sfxVolume: number; // 0..1
+  inputDeviceId: string;
+  peerVolumes: Record<string, number>; // playerId -> 0..2
+  mutedPeers: Record<string, boolean>;
+}
+
+const DEFAULT_AUDIO_PREFS: AudioPrefs = {
+  voiceMode: 'ptt',
+  pttKey: 'KeyV',
+  vadThreshold: 10,
+  masterVoiceVolume: 1.0,
+  sfxEnabled: true,
+  sfxVolume: 0.8,
+  inputDeviceId: '',
+  peerVolumes: {},
+  mutedPeers: {},
+};
+
+function loadAudioPrefs(): AudioPrefs {
+  try {
+    const raw = localStorage.getItem('hn_audio_prefs');
+    if (!raw) return DEFAULT_AUDIO_PREFS;
+    return { ...DEFAULT_AUDIO_PREFS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_AUDIO_PREFS;
+  }
+}
+
+function saveAudioPrefs(prefs: AudioPrefs): void {
+  try {
+    localStorage.setItem('hn_audio_prefs', JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 interface GameStore {
@@ -17,7 +60,7 @@ interface GameStore {
   rooms: RoomListItem[];
   currentRoom: RoomStateSnapshot | null;
   toasts: ToastMessage[];
-  soundEnabled: boolean;
+  audioPrefs: AudioPrefs;
 
   setAuth: (token: string, profile: UserProfile) => void;
   setProfile: (profile: UserProfile) => void;
@@ -28,7 +71,9 @@ interface GameStore {
   setCurrentRoom: (room: RoomStateSnapshot | null) => void;
   pushToast: (text: string, type?: 'info' | 'success' | 'error') => void;
   dismissToast: (id: number) => void;
-  toggleSound: () => void;
+  updateAudioPrefs: (partial: Partial<AudioPrefs>) => void;
+  setPeerVolume: (playerId: string, volume: number) => void;
+  toggleMutePeer: (playerId: string) => void;
 }
 
 let toastSeq = 1;
@@ -41,7 +86,7 @@ export const useGameStore = create<GameStore>((set) => ({
   rooms: [],
   currentRoom: null,
   toasts: [],
-  soundEnabled: true,
+  audioPrefs: loadAudioPrefs(),
 
   setAuth: (token, profile) => {
     localStorage.setItem('hn_token', token);
@@ -61,8 +106,34 @@ export const useGameStore = create<GameStore>((set) => ({
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id, type, text }] }));
     setTimeout(() => {
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-    }, 4000);
+    }, 3800);
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
-  toggleSound: () => set((s) => ({ soundEnabled: !s.soundEnabled })),
+  updateAudioPrefs: (partial) =>
+    set((s) => {
+      const next = { ...s.audioPrefs, ...partial };
+      saveAudioPrefs(next);
+      return { audioPrefs: next };
+    }),
+  setPeerVolume: (playerId, volume) =>
+    set((s) => {
+      const next = {
+        ...s.audioPrefs,
+        peerVolumes: { ...s.audioPrefs.peerVolumes, [playerId]: volume },
+      };
+      saveAudioPrefs(next);
+      return { audioPrefs: next };
+    }),
+  toggleMutePeer: (playerId) =>
+    set((s) => {
+      const next = {
+        ...s.audioPrefs,
+        mutedPeers: {
+          ...s.audioPrefs.mutedPeers,
+          [playerId]: !s.audioPrefs.mutedPeers[playerId],
+        },
+      };
+      saveAudioPrefs(next);
+      return { audioPrefs: next };
+    }),
 }));

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, Check, Coins, PawPrint, Shirt, Sparkles } from 'lucide-react';
+import { Award, Check, Coins, Gift, PawPrint, Shirt, Sparkles } from 'lucide-react';
 import { PETS, SKINS, TITLES, type CosmeticRarity } from '@werewolf/shared';
 import { api } from '../lib/api';
 import { sound } from '../lib/sound';
@@ -9,14 +9,14 @@ import { WardrobePreview3D } from './three/WardrobePreview3D';
 const RARITY_STYLE: Record<CosmeticRarity, { label: string; cls: string }> = {
   common: { label: 'Phổ Thông', cls: 'bg-slate-700/80 text-slate-200 border-slate-500/40' },
   rare: { label: 'Hiếm', cls: 'bg-sky-900/80 text-sky-200 border-sky-400/40' },
-  epic: { label: 'Sử Thi', cls: 'bg-purple-900/80 text-purple-200 border-purple-400/50' },
+  epic: { label: 'Sử Thi', cls: 'bg-fuchsia-900/80 text-fuchsia-200 border-fuchsia-400/50' },
   legendary: { label: 'Huyền Thoại', cls: 'bg-amber-900/80 text-amber-200 border-amber-400/60' },
 };
 
 export function ShopAndLocker() {
-  const { profile, setProfile, pushToast } = useGameStore();
-  const [tab, setTab] = useState<'skin' | 'pet' | 'title'>('skin');
-  const [previewSkin, setPreviewSkin] = useState(profile?.equippedSkin ?? 'villager_classic');
+  const { profile, setProfile, setActiveTab, pushToast } = useGameStore();
+  const [tab, setTab] = useState<'animal' | 'human' | 'pet' | 'title'>('animal');
+  const [previewSkin, setPreviewSkin] = useState(profile?.equippedSkin ?? 'farmer_classic');
   const [previewPet, setPreviewPet] = useState(profile?.equippedPet ?? 'none');
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -54,17 +54,19 @@ export function ShopAndLocker() {
     }
   };
 
+  const filteredSkins = SKINS.filter((s) => (tab === 'animal' ? s.category === 'animal' : s.category === 'human'));
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div className="mx-auto max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-5">
       {/* Left Interactive 3D Showcase */}
       <div className="lg:col-span-4 space-y-4">
-        <div className="glass-panel rounded-2xl p-5 sticky top-20 space-y-4">
+        <div className="glass-panel rounded-3xl p-5 sticky top-4 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs font-bold uppercase tracking-wider text-amber-300">Phòng Thử Đồ 3D</div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Phòng Thử Đồ 3D</div>
               <div className="text-lg font-extrabold text-white">{profile.displayName}</div>
             </div>
-            <div className="flex items-center gap-1.5 rounded-xl bg-amber-950/70 border border-amber-400/40 px-3 py-1.5">
+            <div className="flex items-center gap-1.5 rounded-xl bg-amber-950/75 border border-amber-400/40 px-3 py-1.5">
               <Coins className="w-4 h-4 text-amber-400" />
               <span className="font-extrabold text-amber-200 text-sm">{profile.coins.toLocaleString()}</span>
             </div>
@@ -72,7 +74,7 @@ export function ShopAndLocker() {
 
           <WardrobePreview3D skinId={previewSkin} petId={previewPet} heightClass="h-80" />
 
-          <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3 text-xs space-y-1.5">
+          <div className="rounded-xl bg-black/45 border border-white/10 p-3 text-xs space-y-1.5">
             <div className="flex justify-between">
               <span className="text-slate-400">Skin đang xem:</span>
               <span className="font-bold text-amber-200">{SKINS.find((s) => s.id === previewSkin)?.name}</span>
@@ -81,9 +83,6 @@ export function ShopAndLocker() {
               <span className="text-slate-400">Thú cưng 3D:</span>
               <span className="font-bold text-cyan-300">{PETS.find((p) => p.id === previewPet)?.name}</span>
             </div>
-            <p className="text-[11px] text-slate-400 pt-1 border-t border-slate-800">
-              Nhấn vào bất kỳ trang phục hoặc thú cưng nào bên phải để xem thử mô hình 3D xoay 360° trước khi mua!
-            </p>
           </div>
         </div>
       </div>
@@ -94,51 +93,42 @@ export function ShopAndLocker() {
           <div>
             <h1 className="font-display text-2xl font-extrabold text-amber-200 flex items-center gap-2">
               <Sparkles className="w-6 h-6 text-amber-400" />
-              Cửa Hàng Trang Phục &amp; Thú Cưng 3D
+              Tủ Đồ &amp; Cửa Hàng 3D
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Kiếm Vàng từ các trận đấu Ma Sói và điểm danh hàng ngày để sưu tầm skin &amp; thú cưng nổi bật quanh lửa trại!
+            <p className="text-xs text-slate-300 mt-0.5">
+              Chọn Skin Động Vật dễ thương (Capybara, Mèo, Shiba, Husky...) hoặc Nhân Vật 3D thật ngồi quanh lửa trại!
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl bg-slate-900/90 p-1 border border-slate-800">
-            <button
-              type="button"
-              onClick={() => setTab('skin')}
-              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                tab === 'skin' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Shirt className="w-3.5 h-3.5" />
-              Skin Nhân Vật ({SKINS.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('pet')}
-              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                tab === 'pet' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <PawPrint className="w-3.5 h-3.5" />
-              Thú Cưng 3D ({PETS.length - 1})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('title')}
-              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                tab === 'title' ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Award className="w-3.5 h-3.5" />
-              Danh Hiệu ({TITLES.length})
-            </button>
+          <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-black/50 p-1 border border-white/10">
+            {[
+              { id: 'animal', label: 'Động Vật (8)', icon: PawPrint },
+              { id: 'human', label: 'Nhân Vật (8)', icon: Shirt },
+              { id: 'pet', label: 'Thú Cưng (9)', icon: Sparkles },
+              { id: 'title', label: 'Danh Hiệu', icon: Award },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id as 'animal' | 'human' | 'pet' | 'title')}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    tab === item.id ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* SKINS GRID */}
-        {tab === 'skin' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {SKINS.map((skin) => {
+        {/* SKINS GRID (ANIMALS + HUMANS) */}
+        {(tab === 'animal' || tab === 'human') && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {filteredSkins.map((skin) => {
               const owned = profile.ownedSkins.includes(skin.id);
               const equipped = profile.equippedSkin === skin.id;
               const isViewing = previewSkin === skin.id;
@@ -153,18 +143,17 @@ export function ShopAndLocker() {
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className="w-10 h-10 rounded-xl border border-white/20 shadow-inner shrink-0"
-                          style={{
-                            background: `linear-gradient(135deg, ${skin.primaryColor}, ${skin.secondaryColor})`,
-                          }}
-                        />
-                        <div>
-                          <div className="font-bold text-sm text-white">{skin.name}</div>
-                          <span className={`inline-block mt-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${rarity.cls}`}>
+                      <div>
+                        <div className="font-bold text-sm text-white">{skin.name}</div>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${rarity.cls}`}>
                             {rarity.label}
                           </span>
+                          {skin.gachaOnly && (
+                            <span className="rounded-md bg-fuchsia-500/20 border border-fuchsia-400/40 px-1.5 py-0.5 text-[10px] font-bold text-fuchsia-200">
+                              Chỉ Quay Rương
+                            </span>
+                          )}
                         </div>
                       </div>
                       {equipped && (
@@ -173,12 +162,18 @@ export function ShopAndLocker() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 leading-relaxed">{skin.description}</p>
+                    <p className="text-xs text-slate-300/90 leading-relaxed">{skin.description}</p>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
+                  <div className="flex items-center justify-between pt-2 border-t border-white/10">
                     <div className="flex items-center gap-1 text-xs font-extrabold text-amber-300">
-                      {skin.price === 0 ? 'Miễn phí' : (
+                      {skin.gachaOnly ? (
+                        <span className="text-fuchsia-300 flex items-center gap-1">
+                          <Gift className="w-3.5 h-3.5" /> Rương Huyết Nguyệt
+                        </span>
+                      ) : skin.price === 0 ? (
+                        'Miễn phí'
+                      ) : (
                         <>
                           <Coins className="w-3.5 h-3.5 text-amber-400" />
                           <span>{skin.price} Vàng</span>
@@ -194,9 +189,20 @@ export function ShopAndLocker() {
                           e.stopPropagation();
                           void handleEquip('skin', skin.id);
                         }}
-                        className="rounded-xl bg-slate-800 hover:bg-slate-700 disabled:bg-emerald-950/60 disabled:text-emerald-300 px-3.5 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:cursor-default"
+                        className="rounded-xl bg-white/10 hover:bg-white/20 disabled:bg-emerald-950/60 disabled:text-emerald-300 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
                       >
                         {equipped ? 'Đang dùng' : 'Trang bị'}
+                      </button>
+                    ) : skin.gachaOnly ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveTab('gacha');
+                        }}
+                        className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:brightness-110 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Đi Quay Rương
                       </button>
                     ) : (
                       <button
@@ -206,7 +212,7 @@ export function ShopAndLocker() {
                           e.stopPropagation();
                           void handleBuy('skin', skin.id);
                         }}
-                        className="rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 px-4 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:cursor-not-allowed"
+                        className="rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
                       >
                         {profile.coins < skin.price ? 'Thiếu Vàng' : 'Mua Ngay'}
                       </button>
@@ -220,7 +226,7 @@ export function ShopAndLocker() {
 
         {/* PETS GRID */}
         {tab === 'pet' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             {PETS.map((pet) => {
               const owned = profile.ownedPets.includes(pet.id);
               const equipped = profile.equippedPet === pet.id;
@@ -236,20 +242,17 @@ export function ShopAndLocker() {
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className="w-10 h-10 rounded-xl border border-white/20 flex items-center justify-center shadow-inner shrink-0"
-                          style={{
-                            background: `radial-gradient(circle, ${pet.glowColor}, ${pet.bodyColor})`,
-                          }}
-                        >
-                          <PawPrint className="w-5 h-5 text-white drop-shadow" />
-                        </div>
-                        <div>
-                          <div className="font-bold text-sm text-white">{pet.name}</div>
-                          <span className={`inline-block mt-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${rarity.cls}`}>
+                      <div>
+                        <div className="font-bold text-sm text-white">{pet.name}</div>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${rarity.cls}`}>
                             {rarity.label}
                           </span>
+                          {pet.gachaOnly && (
+                            <span className="rounded-md bg-fuchsia-500/20 border border-fuchsia-400/40 px-1.5 py-0.5 text-[10px] font-bold text-fuchsia-200">
+                              Chỉ Quay Rương
+                            </span>
+                          )}
                         </div>
                       </div>
                       {equipped && (
@@ -258,12 +261,18 @@ export function ShopAndLocker() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 leading-relaxed">{pet.description}</p>
+                    <p className="text-xs text-slate-300/90 leading-relaxed">{pet.description}</p>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
+                  <div className="flex items-center justify-between pt-2 border-t border-white/10">
                     <div className="flex items-center gap-1 text-xs font-extrabold text-amber-300">
-                      {pet.price === 0 ? 'Mặc định' : (
+                      {pet.gachaOnly ? (
+                        <span className="text-fuchsia-300 flex items-center gap-1">
+                          <Gift className="w-3.5 h-3.5" /> Rương Huyết Nguyệt
+                        </span>
+                      ) : pet.price === 0 ? (
+                        'Mặc định'
+                      ) : (
                         <>
                           <Coins className="w-3.5 h-3.5 text-amber-400" />
                           <span>{pet.price} Vàng</span>
@@ -279,9 +288,20 @@ export function ShopAndLocker() {
                           e.stopPropagation();
                           void handleEquip('pet', pet.id);
                         }}
-                        className="rounded-xl bg-slate-800 hover:bg-slate-700 disabled:bg-emerald-950/60 disabled:text-emerald-300 px-3.5 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:cursor-default"
+                        className="rounded-xl bg-white/10 hover:bg-white/20 disabled:bg-emerald-950/60 disabled:text-emerald-300 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
                       >
                         {equipped ? 'Đang dẫn' : 'Dẫn theo'}
+                      </button>
+                    ) : pet.gachaOnly ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveTab('gacha');
+                        }}
+                        className="rounded-xl bg-gradient-to-r from-fuchsia-600 to-amber-500 hover:brightness-110 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Đi Quay Rương
                       </button>
                     ) : (
                       <button
@@ -291,7 +311,7 @@ export function ShopAndLocker() {
                           e.stopPropagation();
                           void handleBuy('pet', pet.id);
                         }}
-                        className="rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 px-4 py-1.5 text-xs font-bold text-white transition cursor-pointer disabled:cursor-not-allowed"
+                        className="rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:brightness-110 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed"
                       >
                         {profile.coins < pet.price ? 'Thiếu Vàng' : 'Mua Thú Cưng'}
                       </button>
@@ -303,7 +323,7 @@ export function ShopAndLocker() {
           </div>
         )}
 
-        {/* TITLES LIST */}
+        {/* TITLES */}
         {tab === 'title' && (
           <div className="space-y-3">
             {TITLES.map((t) => {
@@ -329,7 +349,7 @@ export function ShopAndLocker() {
                         type="button"
                         disabled={equipped || busyId === t.id}
                         onClick={() => void handleEquip('title', t.id)}
-                        className="rounded-xl bg-slate-800 hover:bg-slate-700 disabled:bg-emerald-950/60 disabled:text-emerald-300 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                        className="rounded-xl bg-white/10 hover:bg-white/20 disabled:bg-emerald-950/60 disabled:text-emerald-300 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
                       >
                         {equipped ? 'Đang đeo' : 'Đeo Danh Hiệu'}
                       </button>

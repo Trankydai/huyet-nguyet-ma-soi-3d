@@ -1,4 +1,4 @@
-import type { UserProfile } from '@werewolf/shared';
+import type { GachaDropResult, UserProfile } from '@werewolf/shared';
 
 const API_BASE = import.meta.env.VITE_API_URL || '';
 
@@ -100,6 +100,12 @@ export const api = {
     return request<{ profile: UserProfile }>('/shop/equip', {
       method: 'POST',
       body: JSON.stringify({ itemType, itemId }),
+    });
+  },
+  rollGacha(count: 1 | 5) {
+    return request<{ profile: UserProfile; drops: GachaDropResult[] }>('/gacha/roll', {
+      method: 'POST',
+      body: JSON.stringify({ count }),
     });
   },
   getLeaderboard() {

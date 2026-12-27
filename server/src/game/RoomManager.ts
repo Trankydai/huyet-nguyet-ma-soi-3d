@@ -1,6 +1,13 @@
 import crypto from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
-import { buildBalancedRoleDeck, type ChatChannel, type EmoteType, type MapId, type RoomListItem, type RoomSettings } from '@werewolf/shared';
+import {
+  buildBalancedRoleDeck,
+  type ChatChannel,
+  type EmoteType,
+  type MapId,
+  type RoomListItem,
+  type RoomSettings,
+} from '@werewolf/shared';
 import { verifyToken } from '../auth.js';
 import { db } from '../db/index.js';
 import { GameRoom } from './GameEngine.js';
@@ -14,7 +21,7 @@ interface SocketSession {
 export class RoomManager {
   private io: Server;
   private rooms = new Map<string, GameRoom>();
-  private sessions = new Map<string, SocketSession>(); // socketId -> session
+  private sessions = new Map<string, SocketSession>();
 
   constructor(io: Server) {
     this.io = io;
@@ -141,9 +148,9 @@ export class RoomManager {
             password: payload?.password?.trim() || undefined,
             maxPlayers,
             mapId: (['village', 'forest', 'cavern'].includes(payload?.mapId ?? '') ? payload.mapId : 'village') as MapId,
-            nightDuration: 35,
-            dayDuration: 75,
-            voteDuration: 35,
+            turnDuration: 12,
+            dayDuration: 90,
+            voteDuration: 30,
             revealRoleOnDeath: true,
             roleDeck: buildBalancedRoleDeck(Math.min(maxPlayers, 8), 'balanced'),
             autoBalance: true,
@@ -203,7 +210,6 @@ export class RoomManager {
             return;
           }
 
-          // Allow rejoining without re-entering password if player already seated
           const existingPlayer = room.getPlayerByUserId(session.userId);
           if (!existingPlayer && room.settings.password && room.settings.password !== (payload?.password ?? '').trim()) {
             cb?.({ ok: false, error: 'Mật khẩu phòng không chính xác.' });
@@ -374,7 +380,28 @@ export class RoomManager {
         ctx.room.sendEmote(ctx.playerId, payload.emote, payload.targetId);
       });
 
-      // WebRTC Voice Chat signaling (Agrou-style voice toggle!)
+      // Lightweight First-Person Head Look Sync (delta only, zero heavy broadcast!)
+      socket.on('game:look', (yaw: number) => {
+        const ctx = this.getActiveRoomContext(socket.id);
+        if (!ctx) return;
+        const clamped = ctx.room.setHeadYaw(ctx.playerId, yaw);
+        socket.to(ctx.room.code).emit('room:look', { playerId: ctx.playerId, yaw: clamped });
+      });
+
+      // === FULL MESH WEBRTC VOICE SIGNALING ===
+      socket.on('voice:join', () => {
+        const ctx = this.getActiveRoomContext(socket.id);
+        if (!ctx) return;
+        socket.to(ctx.room.code).emit('voice:peer_joined', { playerId: ctx.playerId });
+      });
+
+      socket.on('voice:leave', () => {
+        const ctx = this.getActiveRoomContext(socket.id);
+        if (!ctx) return;
+        ctx.room.setSpeaking(ctx.playerId, false);
+        socket.to(ctx.room.code).emit('voice:peer_left', { playerId: ctx.playerId });
+      });
+
       socket.on('voice:speaking', (isSpeaking: boolean) => {
         const ctx = this.getActiveRoomContext(socket.id);
         if (!ctx) return;
@@ -397,6 +424,9 @@ export class RoomManager {
         const session = this.sessions.get(socket.id);
         if (session?.roomCode) {
           const room = this.rooms.get(session.roomCode);
+          if (session.playerId) {
+            socket.to(session.roomCode).emit('voice:peer_left', { playerId: session.playerId });
+          }
           room?.handleDisconnect(socket.id);
         }
         this.sessions.delete(socket.id);
@@ -416,6 +446,9 @@ export class RoomManager {
     const session = this.sessions.get(socket.id);
     if (!session || !session.roomCode) return;
     const room = this.rooms.get(session.roomCode);
+    if (session.playerId) {
+      socket.to(session.roomCode).emit('voice:peer_left', { playerId: session.playerId });
+    }
     if (room && session.playerId) {
       room.removePlayer(session.playerId, false);
     }
